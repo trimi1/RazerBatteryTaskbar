@@ -1,10 +1,10 @@
 {
   "name": "razerbatterytaskbar",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "main": "src/main.js",
-  "author": "Tyler Dougherty",
+  "author": "Leutrim Ahmetaj",
   "license": "ISC",
-  "description": "Razer battery life",
+  "description": "Razer battery life, modified by Leutrim Ahmetaj based on Tyler Dougherty razerbatterytaskbar repo",
   "scripts": {
     "start": "electron-forge start",
     "package": "electron-forge package",

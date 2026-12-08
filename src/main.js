@@ -14,6 +14,8 @@ const path = require('path');
 const rootPath = app.getAppPath();
 let tray;
 let batteryCheckInterval;
+let lowBatteryNotified = false;
+let highBatteryNotified = false;
 
 app.whenReady().then(() => {
     const icon = nativeImage.createFromPath(path.join(rootPath, 'src/assets/battery_0.png'));
@@ -35,13 +37,48 @@ app.whenReady().then(() => {
 })
 
 function SetTrayDetails(tray) {
-    GetBattery().then(battLife => {
-        if (battLife === 0 || battLife === undefined) return;
+    GetBattery().then(battery => {
+        if (!battery) return;
 
-        let assetPath = GetBatteryIconPath(battLife);
+        const { level, isCharging } = battery;
 
-        tray.setImage(nativeImage.createFromPath(path.join(rootPath, assetPath)));
-        tray.setToolTip(battLife == 0 ? "Device disconnected" : battLife + '%');
+        let assetPath = GetBatteryIconPath(level);
+
+        tray.setImage(nativeImage.createFromPath(
+            path.join(rootPath, assetPath)
+        ));
+
+        tray.setToolTip(
+            `${level}%${isCharging ? ' (Charging)' : ''}`
+        );
+
+        // Low battery notification (20%)
+        if (level <= 20 && !isCharging && !lowBatteryNotified) {
+            new Notification({
+                title: 'Razer Battery',
+                body: `Low battery (${level}%). Please recharge your mouse.`
+            }).show();
+
+            lowBatteryNotified = true;
+        }
+
+        if (level > 20 || isCharging) {
+            lowBatteryNotified = false;
+        }
+
+        // Charging notification (90%)
+        if (level >= 90 && isCharging && !highBatteryNotified) {
+            new Notification({
+                title: 'Razer Battery',
+                body: `Your mouse is ${level}% charged. Consider unplugging it to preserve battery health.`
+            }).show();
+
+            highBatteryNotified = true;
+        }
+
+        if (level < 90) {
+            highBatteryNotified = false;
+        }
     });
 }
 
@@ -165,23 +202,24 @@ const RazerProducts = {
     },
 };
 
-function GetMessage(mouse) {
-    // Function that creates and returns the message to be sent to the device
-    let msg = Buffer.from([0x00, mouse.transactionId, 0x00, 0x00, 0x00, 0x02, 0x07, 0x80]);
+function GetMessage(mouse, command = 0x80) {
+    let msg = Buffer.from([
+        0x00, mouse.transactionId,
+        0x00, 0x00, 0x00, 0x02,
+        0x07, command
+    ]);
+
     let crc = 0;
 
     for (let i = 2; i < msg.length; i++) {
-        crc = crc ^ msg[i];
+        crc ^= msg[i];
     }
 
-    // the next 80 bytes would be storing the data to be sent, but for getting the battery no data is sent
-    msg = Buffer.concat([msg, Buffer.alloc(80)])
-
-    // the last 2 bytes would be the crc and a zero byte
+    msg = Buffer.concat([msg, Buffer.alloc(80)]);
     msg = Buffer.concat([msg, Buffer.from([crc, 0])]);
 
     return msg;
-};
+}
 async function GetMouse() {
     const customWebUSB = new WebUSB({
         // This function can return a promise which allows a UI to be displayed if required
@@ -207,36 +245,54 @@ async function GetBattery() {
     try {
         const mouse = await GetMouse();
 
-        const msg = GetMessage(mouse);
-
         await mouse.open();
 
         if (mouse.configuration === null) {
-            await mouse.selectConfiguration(1)
+            await mouse.selectConfiguration(1);
         }
 
-        await mouse.claimInterface(mouse.configuration.interfaces[0].interfaceNumber);
+        await mouse.claimInterface(
+            mouse.configuration.interfaces[0].interfaceNumber
+        );
 
-        const request = await mouse.controlTransferOut({
-            requestType: 'class',
-            recipient: 'interface',
-            request: 0x09,
-            value: 0x300,
-            index: 0x00
-        }, msg)
+        async function SendCommand(command) {
+            const msg = GetMessage(mouse, command);
 
-        await new Promise(res => setTimeout(res, 500));
+            await mouse.controlTransferOut({
+                requestType: 'class',
+                recipient: 'interface',
+                request: 0x09,
+                value: 0x300,
+                index: 0x00
+            }, msg);
 
-        const reply = await mouse.controlTransferIn({
-            requestType: 'class',
-            recipient: 'interface',
-            request: 0x01,
-            value: 0x300,
-            index: 0x00
-        }, 90)
+            await new Promise(res => setTimeout(res, 500));
 
-        return (reply.data.getUint8(9) / 255 * 100).toFixed(1);
+            return await mouse.controlTransferIn({
+                requestType: 'class',
+                recipient: 'interface',
+                request: 0x01,
+                value: 0x300,
+                index: 0x00
+            }, 90);
+        }
+
+        // Get battery level (command 0x80)
+        const batteryReply = await SendCommand(0x80);
+        const batteryLevel = Number(
+            (batteryReply.data.getUint8(9) / 255 * 100).toFixed(1)
+        );
+
+        // Get charging status (command 0x84)
+        const chargingReply = await SendCommand(0x84);
+        const isCharging = chargingReply.data.getUint8(9) === 1;
+
+        return {
+            level: batteryLevel,
+            isCharging: isCharging
+        };
+
     } catch (error) {
         console.error(error);
     }
-};
+}
