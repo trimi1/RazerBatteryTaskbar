@@ -2,9 +2,20 @@
 ## A simple electron taskbar icon for wireless device battery level.
 This project is a work in progress developed mainly for personal use.
 
+In addition to displaying the battery percentage in the Windows taskbar, the application can also display Windows notifications to alert users when their device's battery is running low or has reached a high charge level.
+
 Much of this code is adapted from other works, credit below:
 * OpenRazer https://github.com/openrazer/openrazer
 * Hsutungyu https://github.com/hsutungyu/razer-mouse-battery-windows
+
+# Features & Technical Improvements
+* Displays battery percentage in the Windows system tray.
+* Adds support for the Razer DeathAdder V4 Pro (wired and wireless).
+* Implements communication with Razer devices using proprietary USB HID commands.
+* Analyzes device responses to retrieve battery information and charging status.
+* Identifies and uses device-specific identifiers and protocol commands to communicate with supported hardware.
+* Implements Windows notifications for low battery levels and high charge levels.
+* Extends the original application's hardware compatibility
 
 ## Supported Hardware
 * Razer DeathAdder V4 Pro Wired
